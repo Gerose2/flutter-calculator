@@ -8,8 +8,21 @@ void main() {
   runApp(const GeraldCalculatorApp());
 }
 
-class GeraldCalculatorApp extends StatelessWidget {
+class GeraldCalculatorApp extends StatefulWidget {
   const GeraldCalculatorApp({Key? key}) : super(key: key);
+
+  @override
+  State<GeraldCalculatorApp> createState() => _GeraldCalculatorAppState();
+}
+
+class _GeraldCalculatorAppState extends State<GeraldCalculatorApp> {
+  Color _seedColor = const Color(0xFF2563EB);
+
+  void _changeSeedColor(Color newColor) {
+    setState(() {
+      _seedColor = newColor;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,7 +32,7 @@ class GeraldCalculatorApp extends StatelessWidget {
         useMaterial3: true,
         brightness: Brightness.light,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2563EB),
+          seedColor: _seedColor,
           brightness: Brightness.light,
         ),
       ),
@@ -27,26 +40,25 @@ class GeraldCalculatorApp extends StatelessWidget {
         useMaterial3: true,
         brightness: Brightness.dark,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF3B82F6),
+          seedColor: _seedColor,
           brightness: Brightness.dark,
         ),
       ),
       themeMode: ThemeMode.system,
-      home: const CalculatorScreen(),
+      home: CalculatorScreen(onColorChanged: _changeSeedColor),
       debugShowCheckedModeBanner: false,
     );
   }
 }
 
 class CalculatorScreen extends StatefulWidget {
-  const CalculatorScreen({Key? key}) : super(key: key);
+  final Function(Color) onColorChanged;
+
+  const CalculatorScreen({Key? key, required this.onColorChanged}) : super(key: key);
 
   @override
   State<CalculatorScreen> createState() => _CalculatorScreenState();
 }
-
-// Custom MathFunction implementation removed.
-// Rely on math_expressions built-in functions (ln, log, sqrt, etc.).
 
 class _CalculatorScreenState extends State<CalculatorScreen>
     with SingleTickerProviderStateMixin {
@@ -88,7 +100,7 @@ class _CalculatorScreenState extends State<CalculatorScreen>
         }
       } else if (value == '⌫') {
         if (_expression.isNotEmpty) {
-          // Handle multi-character deletions (e.g., "sin(", "cos(")
+          // Handle multi-character deletions
           if (_expression.endsWith('sin(')) {
             _expression = _expression.substring(0, _expression.length - 4);
           } else if (_expression.endsWith('cos(')) {
@@ -101,6 +113,8 @@ class _CalculatorScreenState extends State<CalculatorScreen>
             _expression = _expression.substring(0, _expression.length - 3);
           } else if (_expression.endsWith('sqrt(')) {
             _expression = _expression.substring(0, _expression.length - 5);
+          } else if (_expression.endsWith(' mod ')) {
+            _expression = _expression.substring(0, _expression.length - 5);
           } else {
             _expression = _expression.substring(0, _expression.length - 1);
           }
@@ -110,6 +124,8 @@ class _CalculatorScreenState extends State<CalculatorScreen>
         _handlePercentage();
       } else if (value == '±') {
         _handleNegation();
+      } else if (value == '1/x') {
+        _handleReciprocal();
       } else if (value == 'sin') {
         _addFunction('sin(');
       } else if (value == 'cos') {
@@ -133,6 +149,9 @@ class _CalculatorScreenState extends State<CalculatorScreen>
         _calculateResult();
       } else if (value == 'e') {
         _expression += math.e.toString();
+        _calculateResult();
+      } else if (value == 'mod') {
+        _expression += ' mod ';
         _calculateResult();
       } else if (value == 'DEG/RAD') {
         _isDegrees = !_isDegrees;
@@ -181,6 +200,9 @@ class _CalculatorScreenState extends State<CalculatorScreen>
       expressionToEvaluate = expressionToEvaluate.replaceAll('÷', '/');
       expressionToEvaluate = expressionToEvaluate.replaceAll('−', '-');
 
+      // Handle modulo operation
+      expressionToEvaluate = _handleModuloOperation(expressionToEvaluate);
+
       // Handle trigonometric functions with degree/radian conversion
       if (_isDegrees) {
         expressionToEvaluate = _convertTrigonometricFunctions(expressionToEvaluate);
@@ -220,13 +242,63 @@ class _CalculatorScreenState extends State<CalculatorScreen>
           _expression.endsWith('÷') ||
           _expression.endsWith('−') ||
           _expression.endsWith('(') ||
-          _expression.endsWith('^')) {
+          _expression.endsWith('^') ||
+          _expression.endsWith(' mod ')) {
         _result = '';
       } else {
         _result = 'Error';
         _hasError = true;
       }
     }
+  }
+
+  String _handleModuloOperation(String expr) {
+    // Convert "a mod b" to "a - (b * floor(a/b))" for the parser
+    while (expr.contains(' mod ')) {
+      final modIndex = expr.indexOf(' mod ');
+      
+      // Find the left operand (going backwards from mod)
+      int leftStart = modIndex - 1;
+      int parenCount = 0;
+      while (leftStart >= 0) {
+        if (expr[leftStart] == ')') {
+          parenCount++;
+        } else if (expr[leftStart] == '(') {
+          parenCount--;
+          if (parenCount < 0) break;
+        } else if (parenCount == 0 && '+-*/^'.contains(expr[leftStart])) {
+          leftStart++;
+          break;
+        }
+        leftStart--;
+      }
+      if (leftStart < 0) leftStart = 0;
+      
+      // Find the right operand (going forwards from mod)
+      int rightEnd = modIndex + 5; // Start after " mod "
+      parenCount = 0;
+      while (rightEnd < expr.length) {
+        if (expr[rightEnd] == '(') {
+          parenCount++;
+        } else if (expr[rightEnd] == ')') {
+          parenCount--;
+          if (parenCount < 0) break;
+        } else if (parenCount == 0 && '+-*/^'.contains(expr[rightEnd])) {
+          break;
+        }
+        rightEnd++;
+      }
+      
+      String leftOperand = expr.substring(leftStart, modIndex).trim();
+      String rightOperand = expr.substring(modIndex + 5, rightEnd).trim();
+      
+      // Replace with modulo formula using floor function
+      String replacement = '($leftOperand - ($rightOperand * floor($leftOperand / $rightOperand)))';
+      
+      expr = expr.substring(0, leftStart) + replacement + expr.substring(rightEnd);
+    }
+    
+    return expr;
   }
 
   String _convertTrigonometricFunctions(String expr) {
@@ -252,13 +324,10 @@ class _CalculatorScreenState extends State<CalculatorScreen>
   }
 
   void _registerFunctions(ContextModel contextModel) {
-    // No custom registrations required — use built-in functions from
-    // math_expressions (e.g. ln, log, sqrt). This keeps behavior simple
-    // and avoids implementing the MathFunction interface here.
+    // Register floor function for modulo operation
+    // Register floor function for modulo operation using built-in Floor class
+    contextModel.bindFunction(Floor(Variable('x')));
   }
-
-  // _createMathFunction removed — custom MathFunction implementation
-  // is not needed because built-in functions are sufficient.
   
   String _formatResult(double value) {
     // Handle very large or very small numbers with scientific notation
@@ -293,6 +362,8 @@ class _CalculatorScreenState extends State<CalculatorScreen>
           .replaceAll('×', '*')
           .replaceAll('÷', '/')
           .replaceAll('−', '-');
+      
+      expressionToEvaluate = _handleModuloOperation(expressionToEvaluate);
 
       final parser = Parser();
       final contextModel = ContextModel();
@@ -328,6 +399,8 @@ class _CalculatorScreenState extends State<CalculatorScreen>
           .replaceAll('×', '*')
           .replaceAll('÷', '/')
           .replaceAll('−', '-');
+      
+      expressionToEvaluate = _handleModuloOperation(expressionToEvaluate);
 
       final parser = Parser();
       final contextModel = ContextModel();
@@ -352,6 +425,40 @@ class _CalculatorScreenState extends State<CalculatorScreen>
     }
   }
 
+  void _handleReciprocal() {
+    if (_expression.isEmpty) return;
+    
+    try {
+      String expressionToEvaluate = _expression
+          .replaceAll('×', '*')
+          .replaceAll('÷', '/')
+          .replaceAll('−', '-');
+      
+      expressionToEvaluate = _handleModuloOperation(expressionToEvaluate);
+
+      final parser = Parser();
+      final contextModel = ContextModel();
+      _registerFunctions(contextModel);
+
+      final parsedExpression = parser.parse(expressionToEvaluate);
+      final evaluated =
+          parsedExpression.evaluate(EvaluationType.REAL, contextModel);
+
+      if (evaluated is double && !evaluated.isNaN && !evaluated.isInfinite && evaluated != 0) {
+        final reciprocal = 1 / evaluated;
+        _expression = _formatResult(reciprocal);
+        _result = '';
+        _calculateResult();
+      } else {
+        _result = 'Cannot divide by zero';
+        _hasError = true;
+      }
+    } catch (e) {
+      _result = 'Error';
+      _hasError = true;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -370,11 +477,19 @@ class _CalculatorScreenState extends State<CalculatorScreen>
         ),
         actions: [
           IconButton(
+            iconSize: 28,
+            icon: const Icon(Icons.palette),
+            onPressed: _showColorPicker,
+            tooltip: 'Change Theme Color',
+          ),
+          IconButton(
+            iconSize: 28,
             icon: const Icon(Icons.history),
             onPressed: _showHistory,
             tooltip: 'History',
           ),
           IconButton(
+            iconSize: 28,
             icon: Icon(_isScientific ? Icons.science : Icons.calculate),
             onPressed: () {
               setState(() {
@@ -484,7 +599,7 @@ class _CalculatorScreenState extends State<CalculatorScreen>
       ['4', '5', '6', '×'],
       ['1', '2', '3', '−'],
       ['0', '.', '=', '+'],
-      ['%', '±', '', ''],
+      ['%', '±', '^', ''],
     ];
 
     return GridView.builder(
@@ -505,7 +620,7 @@ class _CalculatorScreenState extends State<CalculatorScreen>
           return const SizedBox.shrink();
         }
 
-        bool isOperator = ['÷', '×', '−', '+', '='].contains(label);
+        bool isOperator = ['÷', '×', '−', '+', '=', '^'].contains(label);
         bool isFunction = ['C', '⌫', '%', '±'].contains(label);
         bool isEquals = label == '=';
 
@@ -522,15 +637,16 @@ class _CalculatorScreenState extends State<CalculatorScreen>
       ['7', '8', '9', '−'],
       ['4', '5', '6', '+'],
       ['1', '2', '3', '='],
-      ['0', '.', '√', '%'],
-      ['π', 'e', '±', 'DEG/RAD'],
+      ['0', '.', '^', 'x³'],
+      ['π', 'e', 'mod', '√'],
+      ['%', '±', '1/x', 'DEG/RAD'],
     ];
 
     return GridView.builder(
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 4,
-        childAspectRatio: 1.0,
+        childAspectRatio: 0.9,
         mainAxisSpacing: 8,
         crossAxisSpacing: 8,
       ),
@@ -544,9 +660,9 @@ class _CalculatorScreenState extends State<CalculatorScreen>
           return const SizedBox.shrink();
         }
 
-        bool isOperator = ['÷', '×', '−', '+', '='].contains(label);
+        bool isOperator = ['÷', '×', '−', '+', '=', '^', 'mod'].contains(label);
         bool isFunction =
-            ['C', '⌫', '%', '±', 'sin', 'cos', 'tan', 'log', 'ln', '√', 'x²', 'x³', 'DEG/RAD'].contains(label);
+            ['C', '⌫', '%', '±', 'sin', 'cos', 'tan', 'log', 'ln', '√', 'x²', 'x³', '1/x', 'DEG/RAD'].contains(label);
         bool isEquals = label == '=';
 
         return _buildButton(label, isOperator, isFunction, isEquals);
@@ -616,6 +732,66 @@ class _CalculatorScreenState extends State<CalculatorScreen>
     } else {
       return isDark ? Colors.white : Colors.black87;
     }
+  }
+
+  void _showColorPicker() {
+    final colors = [
+      const Color(0xFF2563EB), // Blue
+      const Color(0xFFDC2626), // Red
+      const Color(0xFF7C3AED), // Purple
+      const Color(0xFF0891B2), // Cyan
+      const Color(0xFF059669), // Green
+      const Color(0xFFF59E0B), // Amber
+      const Color(0xFFEC4899), // Pink
+      const Color(0xFF06B6D4), // Light Blue
+      const Color(0xFF8B5CF6), // Violet
+      const Color(0xFFEF4444), // Red-Orange
+    ];
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Choose Theme Color'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: GridView.builder(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+            ),
+            itemCount: colors.length,
+            itemBuilder: (context, index) {
+              return GestureDetector(
+                onTap: () {
+                  widget.onColorChanged(colors[index]);
+                  Navigator.pop(context);
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: colors[index],
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: colors[index].withOpacity(0.5),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showHistory() {
